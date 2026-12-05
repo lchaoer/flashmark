@@ -12,8 +12,8 @@ jobs:
     runs-on: macos-15-intel
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
       - name: Build and launch the Intel bundle
@@ -23,7 +23,7 @@ jobs:
           ditto -x -k publish/FlashMark-osx-x64.zip "$RUNNER_TEMP/flashmark-check"
           app="$RUNNER_TEMP/flashmark-check/FlashMark.app"
           codesign --verify --deep --strict "$app"
-          lipo -verify_arch x86_64 "$app/Contents/MacOS/FlashMark"
+          lipo "$app/Contents/MacOS/FlashMark" -verify_arch x86_64
           shortcut_status() {
             swift -e 'import Cocoa; import Carbon; _ = NSApplication.shared; var ref: EventHotKeyRef?; let status = RegisterEventHotKey(2, UInt32(controlKey | shiftKey), EventHotKeyID(signature: 0x54455354, id: 1), GetApplicationEventTarget(), UInt32(kEventHotKeyExclusive), &ref); if let ref { UnregisterEventHotKey(ref) }; print(status)'
           }
@@ -34,7 +34,7 @@ jobs:
           sleep 5
           kill -0 "$app_pid"
           test "$(shortcut_status)" = -9878
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: FlashMark-osx-x64
           path: publish/FlashMark-osx-x64.zip
@@ -43,8 +43,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
       - name: Publish standalone executable
@@ -122,7 +122,7 @@ jobs:
           } finally {
             if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force }
           }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: FlashMark-win-x64
           path: publish/FlashMark.exe
