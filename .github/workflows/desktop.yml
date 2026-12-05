@@ -1,0 +1,129 @@
+name: Desktop release checks
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  intel-mac:
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build and launch the Intel bundle
+        run: |
+          set -euo pipefail
+          bash packaging/macos/package.sh osx-x64
+          ditto -x -k publish/FlashMark-osx-x64.zip "$RUNNER_TEMP/flashmark-check"
+          app="$RUNNER_TEMP/flashmark-check/FlashMark.app"
+          codesign --verify --deep --strict "$app"
+          lipo -verify_arch x86_64 "$app/Contents/MacOS/FlashMark"
+          shortcut_status() {
+            swift -e 'import Cocoa; import Carbon; _ = NSApplication.shared; var ref: EventHotKeyRef?; let status = RegisterEventHotKey(2, UInt32(controlKey | shiftKey), EventHotKeyID(signature: 0x54455354, id: 1), GetApplicationEventTarget(), UInt32(kEventHotKeyExclusive), &ref); if let ref { UnregisterEventHotKey(ref) }; print(status)'
+          }
+          test "$(shortcut_status)" = 0
+          "$app/Contents/MacOS/FlashMark" &
+          app_pid=$!
+          trap 'kill "$app_pid" 2>/dev/null || true' EXIT
+          sleep 5
+          kill -0 "$app_pid"
+          test "$(shortcut_status)" = -9878
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FlashMark-osx-x64
+          path: publish/FlashMark-osx-x64.zip
+          if-no-files-found: error
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Publish standalone executable
+        run: dotnet publish src/FlashMark -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishTrimmed=true -p:TrimMode=partial -o publish
+      - name: Check the packaged app and toggle its overlays
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type @'
+          using System;
+          using System.Collections.Generic;
+          using System.Runtime.InteropServices;
+          using System.Text;
+          public static class DesktopProbe {
+              private delegate bool Visitor(IntPtr window, IntPtr state);
+              [DllImport("user32")] private static extern bool EnumWindows(Visitor callback, IntPtr state);
+              [DllImport("user32")] private static extern uint GetWindowThreadProcessId(IntPtr window, out int process);
+              [DllImport("user32", CharSet=CharSet.Unicode)] private static extern int GetWindowText(IntPtr window, StringBuilder title, int size);
+              [DllImport("user32")] private static extern bool IsWindowVisible(IntPtr window);
+              [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
+              [StructLayout(LayoutKind.Sequential)] private struct MonitorInfo { public int Size; public Rect Bounds, Work; public uint Flags; }
+              [DllImport("user32")] private static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
+              [DllImport("user32")] private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
+              [DllImport("user32")] private static extern bool GetWindowRect(IntPtr window, out Rect bounds);
+              [DllImport("user32")] private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+              [DllImport("user32")] public static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, uint key);
+              [DllImport("user32")] public static extern bool UnregisterHotKey(IntPtr window, int id);
+              public static int Overlays(int process, bool checkBounds) {
+                  int count = 0; var covered = new HashSet<IntPtr>();
+                  IntPtr previous = SetThreadDpiAwarenessContext(new IntPtr(-4));
+                  EnumWindows(delegate(IntPtr window, IntPtr state) {
+                      int owner; GetWindowThreadProcessId(window, out owner);
+                      if (owner == process && IsWindowVisible(window)) {
+                          var title = new StringBuilder(128); GetWindowText(window, title, 128);
+                          if (title.ToString() == "FlashMark") {
+                              count++;
+                              var monitor = MonitorFromWindow(window, 0);
+                              var info = new MonitorInfo { Size = Marshal.SizeOf(typeof(MonitorInfo)) };
+                              Rect actual;
+                              if (GetMonitorInfo(monitor, ref info) && GetWindowRect(window, out actual) && actual.Equals(info.Bounds)) covered.Add(monitor);
+                          }
+                      }
+                      return true;
+                  }, IntPtr.Zero);
+                  SetThreadDpiAwarenessContext(previous);
+                  return checkBounds ? covered.Count : count;
+              }
+          }
+          '@
+          function ShortcutIsFree {
+            if ([DesktopProbe]::RegisterHotKey([IntPtr]::Zero, 17, 6, 68)) {
+              [void][DesktopProbe]::UnregisterHotKey([IntPtr]::Zero, 17)
+              return $true
+            }
+            return $false
+          }
+          function Wait-For($check, $description) {
+            $deadline = [DateTime]::UtcNow.AddSeconds(30)
+            while (-not (& $check)) {
+              if ($app.HasExited -or [DateTime]::UtcNow -gt $deadline) { throw "Failed: $description" }
+              Start-Sleep -Milliseconds 150
+            }
+          }
+          if (-not (ShortcutIsFree)) { throw 'Runner shortcut unavailable before launch' }
+          $app = Start-Process ./publish/FlashMark.exe -PassThru
+          try {
+            Wait-For { -not (ShortcutIsFree) } 'global hotkey registration'
+            if ([DesktopProbe]::Overlays($app.Id, $false) -ne 0) { throw 'Overlay visible while idle' }
+            $expected = [Windows.Forms.Screen]::AllScreens.Length
+            [Windows.Forms.SendKeys]::SendWait('^+d')
+            Wait-For { [DesktopProbe]::Overlays($app.Id, $true) -eq $expected } 'one correctly positioned overlay per screen'
+            [Windows.Forms.SendKeys]::SendWait('^+d')
+            Wait-For { [DesktopProbe]::Overlays($app.Id, $false) -eq 0 } 'all overlays hidden after second hotkey'
+            Write-Output "Verified packaged app: hotkey, $expected screen(s), activate and deactivate."
+          } finally {
+            if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FlashMark-win-x64
+          path: publish/FlashMark.exe
+          if-no-files-found: error

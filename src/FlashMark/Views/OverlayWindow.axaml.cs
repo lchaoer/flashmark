@@ -1,87 +1,69 @@
 using System;
 using Avalonia.Controls;
-using FlashMark.Platform;
+using Avalonia.Input;
+using Avalonia.Platform;
+using FlashMark.Models;
 
 namespace FlashMark.Views;
 
 public partial class OverlayWindow : Window
 {
-    private WindowsHelper? _platformHelper;
-    private IntPtr _windowHandle;
+    internal event Action? ExitAnnotationRequested;
 
     public OverlayWindow()
     {
         InitializeComponent();
-        Opened += OnOpened;
+        Activated += (_, _) => Canvas.Focus();
     }
 
-    private void OnOpened(object? sender, EventArgs e)
+    internal void UseSettings(DrawingSettings settings)
     {
-        var handle = this.TryGetPlatformHandle();
-        if (handle != null)
-        {
-            _windowHandle = handle.Handle;
-            _platformHelper = new WindowsHelper();
-            _platformHelper.HideFromAltTab(_windowHandle);
-            _platformHelper.RegisterHotkey(
-                _windowHandle, 1,
-                WindowsHelper.MOD_CONTROL | WindowsHelper.MOD_SHIFT,
-                WindowsHelper.VK_D,
-                ToggleActive
-            );
-        }
-
-        SetActive(false);
-
-        // Listen for state changes to keep UI in sync
-        Canvas.State.PropertyChanged += (_, args) =>
-        {
-            if (args.PropertyName is nameof(Canvas.State.CurrentTool) or nameof(Canvas.State.FadeMode))
-                StatusBar.Update(Canvas.State.CurrentTool, Canvas.State.FadeMode);
-        };
+        Canvas.Settings = settings;
+        settings.Changed += UpdateStatus;
     }
 
-    public void ToggleActive()
+    private void UpdateStatus() => StatusBar.Update(Canvas.Settings.CurrentTool, Canvas.Settings.FadeMode);
+
+    internal void ShowOn(Screen screen)
     {
-        try
-        {
-            SetActive(!Canvas.State.IsActive);
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"ToggleActive error: {ex}");
-        }
+        Canvas.State.IsActive = true;
+        BorderGlow.IsGlowVisible = StatusBar.IsBarVisible = true;
+        UpdateStatus();
+        Position = screen.Bounds.Position;
+        if (!IsVisible) Show();
+        Width = screen.Bounds.Width / screen.Scaling;
+        Height = screen.Bounds.Height / screen.Scaling;
+        Position = screen.Bounds.Position;
     }
 
-    public void SetActive(bool active)
+    internal void EndAnnotation()
     {
-        Canvas.State.IsActive = active;
-        BorderGlow.IsGlowVisible = active;
-        StatusBar.IsBarVisible = active;
-        StatusBar.Update(Canvas.State.CurrentTool, Canvas.State.FadeMode);
-
-        if (active)
-        {
-            WindowState = Avalonia.Controls.WindowState.Maximized;
-            Topmost = true;
-            _platformHelper?.HideFromAltTab(_windowHandle);
-            Activate();
-            Canvas.Focus();
-        }
-        else
-        {
-            Topmost = false;
-            WindowState = Avalonia.Controls.WindowState.Normal;
-            Position = new Avalonia.PixelPoint(-10000, -10000);
-            Width = 1;
-            Height = 1;
-            _platformHelper?.HideFromAltTab(_windowHandle);
-        }
+        Canvas.State.IsActive = false;
+        Canvas.FinishInput();
+        Hide();
     }
 
-    protected override void OnClosed(EventArgs e)
+    protected override void OnKeyDown(KeyEventArgs args)
     {
-        _platformHelper?.Dispose();
-        base.OnClosed(e);
+        base.OnKeyDown(args);
+        if (args.Key != Key.Escape || !Canvas.State.IsActive) return;
+        args.Handled = true;
+        ExitAnnotationRequested?.Invoke();
+    }
+
+    protected override void OnClosing(WindowClosingEventArgs args)
+    {
+        if (!args.IsProgrammatic && args.CloseReason == WindowCloseReason.WindowClosing && Canvas.State.IsActive)
+        {
+            args.Cancel = true;
+            ExitAnnotationRequested?.Invoke();
+        }
+        base.OnClosing(args);
+    }
+
+    protected override void OnClosed(EventArgs args)
+    {
+        Canvas.Settings.Changed -= UpdateStatus;
+        base.OnClosed(args);
     }
 }

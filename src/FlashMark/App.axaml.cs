@@ -3,8 +3,8 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media.Imaging;
-using Avalonia.Platform.Storage;
-using FlashMark.Views;
+using FlashMark.Platform;
+using FlashMark.Services;
 using System;
 using System.IO;
 using SkiaSharp;
@@ -13,8 +13,6 @@ namespace FlashMark;
 
 public partial class App : Application
 {
-    private OverlayWindow? _overlay;
-
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
@@ -25,8 +23,10 @@ public partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-            _overlay = new OverlayWindow();
-            desktop.MainWindow = _overlay;
+            IPlatformHelper platform = OperatingSystem.IsWindows() ? new WindowsHelper()
+                : OperatingSystem.IsMacOS() ? new MacHelper()
+                : throw new PlatformNotSupportedException("FlashMark supports Windows and macOS.");
+            var session = new OverlaySession(platform);
 
             var trayIcon = new TrayIcon
             {
@@ -34,18 +34,14 @@ public partial class App : Application
                 Icon = CreateTrayIcon(),
                 Menu = new NativeMenu
                 {
-                    new NativeMenuItem("Toggle (Ctrl+Shift+D)")
+                    new NativeMenuItem(session.HasHotkey ? "Toggle (Ctrl+Shift+D)" : "Toggle (shortcut unavailable)")
                     {
-                        Command = new RelayCommand(() => _overlay.ToggleActive())
+                        Command = new RelayCommand(session.Toggle)
                     },
                     new NativeMenuItemSeparator(),
                     new NativeMenuItem("Exit")
                     {
-                        Command = new RelayCommand(() =>
-                        {
-                            _overlay.Close();
-                            desktop.Shutdown();
-                        })
+                        Command = new RelayCommand(() => desktop.Shutdown())
                     }
                 }
             };
@@ -53,6 +49,11 @@ public partial class App : Application
             var icons = TrayIcon.GetIcons(this) ?? new TrayIcons();
             icons.Add(trayIcon);
             TrayIcon.SetIcons(this, icons);
+            desktop.Exit += (_, _) =>
+            {
+                trayIcon.Dispose();
+                session.Dispose();
+            };
         }
 
         base.OnFrameworkInitializationCompleted();

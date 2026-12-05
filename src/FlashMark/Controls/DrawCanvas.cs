@@ -14,11 +14,13 @@ using FlashMark.Views;
 public class DrawCanvas : Control
 {
     private Stroke? _currentStroke;
+    private IPointer? _drawingPointer;
     private readonly FadeEngine _fadeEngine;
     private readonly Dictionary<ToolType, ITool> _tools;
     private readonly PieMenu _pieMenu;
 
     public AppState State { get; }
+    public DrawingSettings Settings { get; set; } = new();
 
     public DrawCanvas()
     {
@@ -45,8 +47,8 @@ public class DrawCanvas : Control
 
         _pieMenu = new PieMenu
         {
-            OnToolSelected = tool => State.CurrentTool = tool,
-            OnColorSelected = color => State.CurrentColor = color,
+            OnToolSelected = tool => Settings.CurrentTool = tool,
+            OnColorSelected = color => Settings.CurrentColor = color,
         };
     }
 
@@ -66,6 +68,7 @@ public class DrawCanvas : Control
     {
         base.OnPointerPressed(e);
         if (!State.IsActive) return;
+        Focus();
         var point = e.GetCurrentPoint(this);
 
         if (point.Properties.IsRightButtonPressed)
@@ -82,13 +85,15 @@ public class DrawCanvas : Control
 
         _currentStroke = new Stroke
         {
-            Tool = State.CurrentTool,
-            Color = State.CurrentColor,
-            Width = State.CurrentWidth,
-            FadeMode = State.FadeMode,
+            Tool = Settings.CurrentTool,
+            Color = Settings.CurrentColor,
+            Width = Settings.CurrentWidth,
+            FadeMode = Settings.FadeMode,
         };
         _tools[_currentStroke.Tool].OnPointerPressed(point.Position, _currentStroke);
-        if (State.CurrentTool != ToolType.Eraser)
+        _drawingPointer = e.Pointer;
+        _drawingPointer.Capture(this);
+        if (_currentStroke.Tool != ToolType.Eraser)
             State.Strokes.Add(_currentStroke);
         InvalidateVisual();
         e.Handled = true;
@@ -130,10 +135,25 @@ public class DrawCanvas : Control
         if (_currentStroke == null) return;
 
         _tools[_currentStroke.Tool].OnPointerReleased(e.GetCurrentPoint(this).Position, _currentStroke);
-        if (_currentStroke.Tool != ToolType.Eraser)
-            _currentStroke.IsComplete = true;
-        _currentStroke = null;
+        FinishInput();
         e.Handled = true;
+    }
+
+    public void FinishInput()
+    {
+        if (_currentStroke != null) _currentStroke.IsComplete = true;
+        _currentStroke = null;
+        var pointer = _drawingPointer;
+        _drawingPointer = null;
+        if (pointer?.Captured == this) pointer.Capture(null);
+        _pieMenu.IsOpen = false;
+        InvalidateVisual();
+    }
+
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        base.OnPointerCaptureLost(e);
+        FinishInput();
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -142,7 +162,8 @@ public class DrawCanvas : Control
 
         if (!State.IsActive) return;
 
-        if (e.Key == Key.Z && e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+        var shortcut = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+        if (e.Key == Key.Z && e.KeyModifiers.HasFlag(shortcut) && e.KeyModifiers.HasFlag(KeyModifiers.Shift))
         {
             State.ClearAll();
             InvalidateVisual();
@@ -150,7 +171,7 @@ public class DrawCanvas : Control
             return;
         }
 
-        if (e.Key == Key.Z && e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        if (e.Key == Key.Z && e.KeyModifiers.HasFlag(shortcut))
         {
             State.Undo();
             InvalidateVisual();
@@ -160,11 +181,11 @@ public class DrawCanvas : Control
 
         switch (e.Key)
         {
-            case Key.D1: State.CurrentTool = ToolType.Pen; e.Handled = true; break;
-            case Key.D2: State.CurrentTool = ToolType.Arrow; e.Handled = true; break;
-            case Key.D3: State.CurrentTool = ToolType.Rect; e.Handled = true; break;
-            case Key.D4: State.CurrentTool = ToolType.Ellipse; e.Handled = true; break;
-            case Key.D5: State.CurrentTool = ToolType.Eraser; e.Handled = true; break;
+            case Key.D1: Settings.CurrentTool = ToolType.Pen; e.Handled = true; break;
+            case Key.D2: Settings.CurrentTool = ToolType.Arrow; e.Handled = true; break;
+            case Key.D3: Settings.CurrentTool = ToolType.Rect; e.Handled = true; break;
+            case Key.D4: Settings.CurrentTool = ToolType.Ellipse; e.Handled = true; break;
+            case Key.D5: Settings.CurrentTool = ToolType.Eraser; e.Handled = true; break;
         }
 
         var colors = new Dictionary<Key, Color>
@@ -177,7 +198,7 @@ public class DrawCanvas : Control
         };
         if (colors.TryGetValue(e.Key, out var color))
         {
-            State.CurrentColor = color;
+            Settings.CurrentColor = color;
             e.Handled = true;
         }
     }
@@ -186,7 +207,7 @@ public class DrawCanvas : Control
     {
         base.OnPointerWheelChanged(e);
         var delta = e.Delta.Y > 0 ? 1.0 : -1.0;
-        State.CurrentWidth = Math.Clamp(State.CurrentWidth + delta, 1.0, 20.0);
+        Settings.CurrentWidth = Math.Clamp(Settings.CurrentWidth + delta, 1.0, 20.0);
         e.Handled = true;
     }
 

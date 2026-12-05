@@ -1,10 +1,10 @@
 using System;
+using Avalonia.Controls;
 
 namespace FlashMark.Platform;
 
-public interface IPlatformHelper
+internal interface IPlatformHelper : IDisposable
 {
-    void RegisterHotkey(IntPtr windowHandle, int id, uint modifiers, uint key, Action callback);
-    void UnregisterHotkey(IntPtr windowHandle, int id);
-    void SetClickThrough(IntPtr windowHandle, bool enable);
+    bool RegisterToggle(Window host, Action toggle);
+    void ConfigureOverlay(Window overlay);
 }

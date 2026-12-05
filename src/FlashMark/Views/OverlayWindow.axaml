@@ -7,7 +7,10 @@
         Background="Transparent"
         TransparencyLevelHint="Transparent"
         Topmost="True"
-        WindowState="Maximized"
+        WindowStartupLocation="Manual"
+        Width="1" Height="1"
+        CanResize="False"
+        ShowActivated="False"
         ShowInTaskbar="False">
     <Panel x:Name="RootPanel" Background="#01000000">
         <controls:DrawCanvas x:Name="Canvas" />

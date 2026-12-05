@@ -18,13 +18,11 @@
 
 ## Quick Start
 
-1. **Download** `FlashMark.exe` from [Releases](https://github.com/lchaoer/flashmark/releases) (38MB, no install needed)
-2. **Launch** — double-click, FlashMark hides in your system tray
-3. **Annotate** — press `Ctrl+Shift+D`, draw on screen, press again to exit
+1. **Download** from [Releases](https://github.com/lchaoer/flashmark/releases): `FlashMark.exe` for Windows x64, `FlashMark-osx-arm64.zip` for Apple silicon, or `FlashMark-osx-x64.zip` for Intel Macs. No .NET installation is needed.
+2. **Launch** the executable on Windows, or unzip and open `FlashMark.app` on macOS. Look for the icon in the system tray or menu bar.
+3. **Annotate** — press **Control+Shift+D** on either platform. Draw on any connected display; press the shortcut again to return control to the desktop. The tray/menu-bar toggle also works if the shortcut is already taken.
 
-That's it. No setup, no config, no dependencies.
-
-> **Windows SmartScreen warning:** Since the exe is not code-signed, Windows may show a "protected your PC" warning. Click "More info" → "Run anyway" to proceed.
+The Windows executable is unsigned. The Mac app is ad-hoc signed, not Developer ID signed or notarized. Verify your download against the release checksums. For a trusted download blocked by Gatekeeper, see [Apple's per-app approval instructions](https://support.apple.com/102445).
 
 ## Use Cases
 
@@ -78,9 +76,10 @@ stateDiagram-v2
 | **5 Colors** | Red, Blue, Green, Yellow (default), White |
 | **Pie Menu** | Right-click radial menu for quick tool/color switching |
 | **Global Hotkey** | `Ctrl+Shift+D` toggles annotation mode from anywhere |
+| **Multiple displays** | One canvas per extended display, including displays attached while drawing. Tool, color and width are shared; strokes and undo stay on the display where you draw. Start a new stroke when moving to another display. |
 | **Visual Feedback** | Blue gradient glow border + status bar when active |
-| **System Tray** | Runs silently in tray, right-click to toggle or exit |
-| **Undo / Clear** | `Ctrl+Z` undo, `Ctrl+Shift+Z` clear all |
+| **System Tray / Menu Bar** | Toggle or exit without a hotkey |
+| **Undo / Clear** | Undo or clear strokes on the focused display |
 | **Stroke Width** | Scroll wheel to adjust (1px ~ 20px, default 5px) |
 | **Stealth Mode** | Hidden from Alt+Tab, invisible when inactive |
 
@@ -91,9 +90,10 @@ stateDiagram-v2
 | Shortcut | Action |
 |----------|--------|
 | `Ctrl+Shift+D` | Toggle annotation mode (**global**) |
+| `Esc` | Exit annotation mode on all displays |
 | `Right Click` | Open Pie Menu |
 | `Scroll Wheel` | Adjust stroke width |
-| `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / Clear all |
+| `Ctrl+Z` / `Ctrl+Shift+Z` (Windows), `Cmd+Z` / `Cmd+Shift+Z` (macOS) | Undo / clear the focused canvas |
 | `1` `2` `3` `4` `5` | Pen / Arrow / Rect / Ellipse / Eraser |
 | `Q` `W` `E` `R` `T` | Red / Blue / Green / Yellow / White |
 
@@ -102,7 +102,7 @@ stateDiagram-v2
 - C# / .NET 10
 - Avalonia UI 12
 - Skia-based 2D rendering
-- Win32 P/Invoke (global keyboard hook, window styles)
+- Win32 / macOS native shortcut registration and overlay window behavior
 
 ## Build from Source
 
@@ -113,14 +113,19 @@ dotnet run --project src/FlashMark
 
 # Build portable exe (no .NET required to run)
 dotnet publish src/FlashMark -c Release -r win-x64 --self-contained true \
-  -p:PublishSingleFile=true -p:PublishTrimmed=true -p:TrimMode=full -o publish
+  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
+  -p:PublishTrimmed=true -p:TrimMode=partial -o publish
+
+# Build the macOS app bundle and zip on a Mac (use osx-x64 for Intel)
+bash packaging/macos/package.sh osx-arm64
 ```
 
 ## Roadmap
 
 - [x] P0 — Windows annotation with auto-fade
+- [x] Multi-display annotation on Windows and macOS
 - [ ] P1 — Number markers ①②③, magnifier, fade/permanent toggle
-- [ ] P2 — macOS support, text annotations, spotlight, custom hotkeys
+- [ ] P2 — Text annotations, spotlight, custom hotkeys
 
 ## License
 
